@@ -34,6 +34,7 @@ def node_entry(state: ImportGraphState) -> ImportGraphState:
         state["pdf_path"] = None
     else:
         logger.warning("文件类型不支持")
+        add_done_task(state.get("task_id"), "node_entry")
         return state
 
     # 4.更新file_title

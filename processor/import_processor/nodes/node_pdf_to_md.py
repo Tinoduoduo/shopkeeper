@@ -168,6 +168,7 @@ def upload_and_poll(pdf_path_obj):
             time.sleep(interval_time)
             continue
 
+
 @step_log("download_extract")
 def download_extract(zip_url, local_dir_obj, stem):
     # --------下载解析结果--------
@@ -175,17 +176,17 @@ def download_extract(zip_url, local_dir_obj, stem):
         session.trust_env = False
         response = session.get(zip_url, timeout=60)
 
-        if response.status_code != 200:
-            logger.error(f"从{zip_url}下载文件失败!")
-            raise RuntimeError(f"从{zip_url}下载文件失败!")
+    if response.status_code != 200:
+        logger.error(f"从{zip_url}下载文件失败!")
+        raise RuntimeError(f"从{zip_url}下载文件失败!")
 
-    zip_path_obj:Path = local_dir_obj / f"{stem}_result.zip"
+    zip_path_obj: Path = local_dir_obj / f"{stem}_result.zip"
 
     zip_path_obj.write_bytes(data=response.content)
 
     # --------对结果进行解压--------
-    #指定解压目录
-    extract_path_obj:Path = local_dir_obj / stem
+    # 指定解压目录
+    extract_path_obj: Path = local_dir_obj / stem
 
     if extract_path_obj.is_dir():
         shutil.rmtree(extract_path_obj)
@@ -211,11 +212,9 @@ def download_extract(zip_url, local_dir_obj, stem):
     if not target_path_obj:
         target_path_obj = md_file_list[0]
 
-
     final_md_path_obj = target_path_obj.rename(target_path_obj.with_name(f"{stem}.md"))
     logger.info(f"文件{final_md_path_obj}解压成功")
     return final_md_path_obj
-
 
 
 @node_log("node_pdf_to_md")
@@ -235,7 +234,7 @@ def node_pdf_to_md(state: ImportGraphState) -> ImportGraphState:
 
     # 4. 下载解析结果并解压
     md_path = download_extract(zip_url, local_dir_obj, pdf_path_obj.stem)
-    
+
     # 5. 更新状态
     state["md_path"] = md_path
 
