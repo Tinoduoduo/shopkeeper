@@ -171,11 +171,13 @@ def upload_and_poll(pdf_path_obj):
 @step_log("download_extract")
 def download_extract(zip_url, local_dir_obj, stem):
     # --------下载解析结果--------
-    response = requests.get(zip_url, timeout=60)
+    with requests.session() as session:
+        session.trust_env = False
+        response = session.get(zip_url, timeout=60)
 
-    if response.status_code != 200:
-        logger.error(f"从{zip_url}下载文件失败!")
-        raise RuntimeError(f"从{zip_url}下载文件失败!")
+        if response.status_code != 200:
+            logger.error(f"从{zip_url}下载文件失败!")
+            raise RuntimeError(f"从{zip_url}下载文件失败!")
 
     zip_path_obj:Path = local_dir_obj / f"{stem}_result.zip"
 
