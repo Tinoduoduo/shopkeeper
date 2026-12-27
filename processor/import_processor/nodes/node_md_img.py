@@ -10,6 +10,7 @@ from common.logging.logger import logger, node_log, step_log
 from processor.import_processor.state import ImportGraphState
 from utils.lm.lm_utils import get_llm_client
 from utils.load_prompt import load_prompt
+from utils.rate_limit_utils import apply_api_rate_limit
 from utils.task_utils import add_running_task, add_done_task
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
@@ -115,6 +116,9 @@ def image_summary(image_info_list, stem):
 
         # 封装调用链
         chain = vl_model | StrOutputParser()
+
+        # 对rpm请求进行限制
+        apply_api_rate_limit(max_requests=30000)
 
         # 调用视觉模型生成图片摘要
         image_summary = chain.invoke([message])
