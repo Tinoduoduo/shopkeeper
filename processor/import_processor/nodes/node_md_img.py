@@ -4,10 +4,13 @@ from mimetypes import guess_type
 from pathlib import Path
 from langchain.messages import HumanMessage
 from langchain_core.output_parsers import StrOutputParser
+from minio.deleteobjects import DeleteObject
 
 from common.config.lm_config import lm_config
+from common.config.minio_config import minio_config
 from common.logging.logger import logger, node_log, step_log
 from processor.import_processor.state import ImportGraphState
+from utils.clients.minio_utils import get_minio_client
 from utils.lm.lm_utils import get_llm_client
 from utils.load_prompt import load_prompt
 from utils.rate_limit_utils import apply_api_rate_limit
@@ -128,6 +131,77 @@ def image_summary(image_info_list, stem):
     return image_summary_dict
 
 
+@step_log("upload_images_get_url")
+def upload_images_get_url(image_info_list, stem):
+    # 创建minio_client
+    minio_client = get_minio_client()
+
+    # 定义一个字典用于接收返回的数据
+    image_url_dict = dict()
+
+    # 查看对应路径下所有的图片
+    objects = minio_client.list_objects(
+        bucket_name=minio_config.bucket_name,
+        prefix=f"{minio_config.minio_img_dir[1:]}/{stem}",
+        recursive=True,
+    )
+    for obj in objects:
+        print(obj)
+
+    # 在向指定目录上传图片之前，先删除指定目录已有数据，防止已有数据对新上传的内容造成污染
+    delete_obj_list = [DeleteObject(obj.object_name) for obj in objects]
+
+    errors = minio_client.remove_objects(
+        bucket_name=minio_config.bucket_name,
+        delete_object_list=delete_obj_list
+    )
+
+    for error in errors:
+        logger.warning(f"删除图片出现问题:{error}")
+
+    # 上传文件对象
+    # 需要遍历每一张图片
+    for image_name, image_path, _ in image_info_list:
+        try:
+            minio_client.fput_object(
+                bucket_name=minio_config.bucket_name,
+                object_name=f"{minio_config.minio_img_dir}/{stem}/{image_name}",
+                file_path=image_path,
+                content_type=guess_type(image_path)[0]
+            )
+            image_url = f"http://{minio_config.endpoint}/{minio_config.bucket_name}{minio_config.minio_img_dir}/{stem}/{image_name}"
+
+            image_url_dict[image_name] = image_url
+            logger.debug(f"{image_name}已经完成上传,对应的地址为:{image_url}")
+
+        except Exception as e:
+            logger.warning(f"{image_name}上传失败,跳过,继续下一张图片传递!!")
+
+    return image_url_dict
+
+
+@step_log("md_content_repalce")
+def md_content_image_replace(md_content, image_url_dict, image_summary_dict):
+    # 对图片遍历获得摘要以及网络地址
+    for image_name, image_summary in image_summary_dict.items():
+        image_url = image_url_dict[image_name]
+        rep = re.compile(r"\!\[.*?\]\(.*?" + re.escape(image_name) + r".*?\)")
+        md_content = rep.sub(lambda _: f"![{image_summary}]({image_url})", md_content)
+        logger.debug(f"已经完成:{image_name}图片的替换,替换入的描述:{image_summary},替换的地址:{image_url}")
+
+    return md_content
+
+
+@step_log("backup_new_md_content")
+def backup_new_md_content(md_content_new, md_path_obj):
+    # 在内存中创建一个新的对象
+    md_path_obj_new = md_path_obj.with_name(f"{md_path_obj.stem}_new.md")
+
+    md_path_obj_new.write_text(md_content_new, encoding="utf-8")
+    logger.info(f"已经将新的md_content内容备份到:{str(md_path_obj_new)}")
+    return md_path_obj_new
+
+
 @node_log("node_md_img")
 def node_md_img(state: ImportGraphState) -> ImportGraphState:
     """
@@ -152,10 +226,18 @@ def node_md_img(state: ImportGraphState) -> ImportGraphState:
     image_summary_dict = image_summary(image_info_list, md_path_obj.stem)
 
     # 5.将图片上传到minio服务器上并获取网络地址 ---> dict{图片名1: 网络地址1, 图片名2: 网络地址2...}
+    image_url_dict = upload_images_get_url(image_info_list, md_path_obj.stem)
+
     # 6.将获取到的摘要信息和网络地址替换到md文档中
+    md_content_new = md_content_image_replace(md_content, image_url_dict, image_summary_dict)
+
     # 7.将更新后的md文件持久化到硬盘上
+    md_path_obj_new = backup_new_md_content(md_content_new, md_path_obj)
+
     # 8.更新状态
-    state["md_path"] = md_path_obj
+    state["md_path"] = str(md_path_obj_new)
+    state["md_content"] = md_content_new
+
     # 9.添加当前节点到已完成列表
     add_done_task(state.get("task_id"), "node_md_img")
     return state
