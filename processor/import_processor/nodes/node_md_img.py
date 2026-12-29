@@ -195,7 +195,7 @@ def md_content_image_replace(md_content, image_url_dict, image_summary_dict):
 @step_log("backup_new_md_content")
 def backup_new_md_content(md_content_new, md_path_obj):
     # 在内存中创建一个新的对象
-    md_path_obj_new = md_path_obj.with_name(f"{md_path_obj.stem}_new.md")
+    md_path_obj_new:Path = md_path_obj.with_name(f"{md_path_obj.stem}_new.md")
 
     md_path_obj_new.write_text(md_content_new, encoding="utf-8")
     logger.info(f"已经将新的md_content内容备份到:{str(md_path_obj_new)}")

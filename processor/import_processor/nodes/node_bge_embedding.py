@@ -1,5 +1,3 @@
-import sys
-
 from common.logging.logger import logger, node_log
 from processor.import_processor.state import ImportGraphState
 
